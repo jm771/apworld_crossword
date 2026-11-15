@@ -4,7 +4,7 @@ from Options import Choice, FreeText, PerGameCommonOptions, Range, Toggle
 
 class PuzzleFilePath(FreeText):
     """
-    Path to the puz file to use in generation. Exclusive with PuzzleBase64FileContents
+    Path to the puz file to use in generation. Exclusive with PuzzleBase64FileContents and Library options
     """
     pass
 
@@ -12,6 +12,25 @@ class PuzzleBase64FileContents(FreeText):
     """
     Base64 encoded contents of a .puz file to us in generation. Helpful if providing your yaml
     to someone else to run the game. Can be generated at https://jm771.github.io/ap_crossword_yaml_puz/
+    Exclusive with PuzzleFilePath and Library options
+    """
+    pass
+
+class PuzzleLibraryGlob(FreeText):
+    """
+    Glob to several puzzle files to pick one at random from.
+    E.g. "C:/MyCrosswords/*.puz"
+    Exclusive with PuzzleFilePath and PuzzleBase64FileContents
+    """
+    pass
+
+class PuzzleLibraryRecordPath(FreeText):
+    """
+    Requires PuzzleLibraryGlob
+    Path to the Library Record File
+    The Library Record file stores file names of puzzles already used in generation to avoid repeats.
+    If not supplied then used puzzles wont be recorded
+    Can specify a different record file per yaml to support keeping track for different players.  
     """
     pass
 
@@ -28,6 +47,7 @@ class LetterAllocPercent(Range):
 # Whether clients show the grid while playing (it's always sent so clients can show it at the end)
 class ShowGrid(Toggle):
     """
+    TODO: No Merge - either make clear wolf's client only or try something different
     Show the crossword grid while playing, so you can see where answers cross.
     This makes the game a lot easier, since crossings give away letters on top of the Cross Letter items.
     Off: clues only during play; clients can still show the grid once the puzzle is solved.
