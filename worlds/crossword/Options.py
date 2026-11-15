@@ -109,6 +109,9 @@ class CrosswordOptions(PerGameCommonOptions):
     
     puz_file_path: PuzzleFilePath
     puz_file_contents: PuzzleBase64FileContents
+    puzzle_library_glob: PuzzleLibraryGlob
+    puzzle_library_record_path: PuzzleLibraryRecordPath
+
 
 
  

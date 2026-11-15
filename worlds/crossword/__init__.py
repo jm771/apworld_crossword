@@ -2,11 +2,15 @@ import base64
 import dataclasses
 from enum import Enum
 import math
-import random
 from typing import Optional
 import zlib
+import glob
+import os
+import argparse
+from random import Random
 
 from BaseClasses import Item, ItemClassification, Region, Tutorial
+
 
 from worlds.AutoWorld import WebWorld, World
 from worlds.crossword.Types import Clue, CrossLetter, ParsedPuz, SlotData
@@ -16,6 +20,9 @@ from .Locations import MAX_N_CLUES, CrosswordLocation, get_location_id, location
 
 from .Options import CrosswordOptions
 from .puz_parser import parse_grid_layout, parse_puz
+
+from worlds.LauncherComponents import Component, components, Type as ComponentType
+from Utils import open_filename, save_filename
 
 class CrosswordWeb(WebWorld):
     tutorials = [
@@ -35,6 +42,47 @@ def get_vibes(hope, madness):
     for vibe in sub_vibes:
         product *= vibe
     return int(f"{math.pow(product, 1/len(sub_vibes)):.0f}") * (-1) ** madness
+
+def pick_puzzle_and_maybe_mark_used(options: CrosswordOptions, random) -> bytes:
+    if 1 != sum ([bool(options.puz_file_path.value), bool(options.puz_file_contents.value), bool(options.puzzle_library_glob.value)]):
+        raise Exception("must provide exactly one of puz_file_path, puz_file_contents, or puzzle_library_glob")
+
+    if options.puz_file_path.value:
+        with open(options.puz_file_path.value, "rb") as f:
+            return f.read()
+    elif options.puz_file_contents.value:
+        compressed_data = base64.b64decode(options.puz_file_contents.value)
+        return zlib.decompress(compressed_data)
+    else:
+        choices = glob.glob(options.puzzle_library_glob.value)
+        if len (choices) == 0:
+            raise Exception(f"puzzle_library_glob {options.puzzle_library_glob.value} did not resolve to any files")
+        
+        if options.puzzle_library_record_path.value:
+            if not os.path.exists(options.puzzle_library_record_path.value):
+                # create file
+                with open(options.puzzle_library_record_path.value, "a", "utf-8"):
+                    pass
+            with open(options.puzzle_library_record_path.value, "r", "utf-8") as f:
+                exclude = {l for l in f}
+        else:
+            exclude = set()
+
+        choices = [c for c in choices if os.path.basename(c) not in exclude]
+        if len (choices) == 0:
+            raise Exception(f"All puzzles in puzzle_library_glob {options.puzzle_library_glob.value} have been used (record file = {options.puzzle_library_record_path.value})")
+
+
+        chosen_world = random.choice(choices)
+        with open(options.puz_file_path.value, "rb") as f:
+            data = f.read()
+
+        # After we loaded the file
+        if options.puzzle_library_record_path.value:
+            with open(options.puzzle_library_record_path.value, "a", "utf-8") as f:
+                f.write_line(os.path.basename(chosen_world))
+        return data
+        
 
 def parse_puz_for_rando(data: bytes) -> ParsedPuz:
     clue_map, letter_list = parse_puz(data)
@@ -66,16 +114,8 @@ class CrosswordWorld(World):
 
     def generate_early(self):
         options: CrosswordOptions = self.options
-        if (bool(options.puz_file_path.value) == bool(options.puz_file_contents.value)):
-            raise Exception("must provide exactly one of puz_file_path or puz_file_contents")
 
-        if options.puz_file_path.value:                
-            with open(options.puz_file_path.value, "rb") as f:
-                data = f.read()
-        else:
-            compressed_data = base64.b64decode(options.puz_file_contents.value)
-            data = zlib.decompress(compressed_data)
-
+        data = pick_puzzle_and_maybe_mark_used(options, self.random)
 
         self.parsed_crossword = parse_puz_for_rando(data)
         self.grid_layout = parse_grid_layout(data)
@@ -157,27 +197,35 @@ class CrosswordWorld(World):
     
     def get_n_starting(self):
         return max(1, get_perc(self.options.starting_percent.value, len(self.parsed_crossword.clues)))
-    # def open_page(url):
-    #     import webbrowser
-    #     import re
-    #     # Extract slot, pass, host, and port from the URL
-    #     # URL format: archipelago://slot:pass@host:port
-    #     match = re.match(r"archipelago://([^:]+):([^@]+)@([^:]+):(\d+)", url)
-    #     if not match:
-    #         raise ValueError("Invalid URL format")
-        
-    #     slot, password, host, port = match.groups()
-    #     if password == "None":
-    #         webbrowser.open(f"http://Crossword-ap.netlify.app/?hostport={host}:{port}&name={slot}")
-    #     else:
-    #         webbrowser.open(f"http://Crossword-ap.netlify.app/?hostport={host}:{port}&name={slot}&password={password}")
 
-    # components.append(
-    #     Component(
-    #         "Crossword AutoLaunch",
-    #         func=open_page,
-    #         component_type=component_type.HIDDEN,
-    #         supports_uri=True,
-    #         game_name="Crossword"
-    #     )
-    # )
+
+def resolve_yaml():
+    YAML_TYPES = [("yaml", [".yaml", ".yml"])]
+
+    input = open_filename("Open crossword YAML file", YAML_TYPES)
+
+    options = argparse.namespace()
+
+    for option_key, option in CrosswordOptions.type_hints.items():
+        setattr(options, option_key, option.from_any(option.default))
+
+    random = Random()
+    puzzle_bytes = pick_puzzle_and_maybe_mark_used(options, random)
+
+    base64_puzzle = zlib.compress(base64.b64encode4(puzzle_bytes))
+
+    # TODO = update yaml and save
+        
+    output = save_filename("Result crossword YAML file", YAML_TYPES)
+    
+
+
+components.append(
+    Component(
+        "Crossword Resolve Yaml",
+        func=resolve_yaml,
+        component_type=ComponentType.TOOL,
+        supports_uri=True,
+        game_name="Crossword"
+    )
+)
