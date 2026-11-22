@@ -61,10 +61,10 @@ def pick_puzzle_and_maybe_mark_used(options: CrosswordOptions, random) -> bytes:
         if options.puzzle_library_record_path.value:
             if not os.path.exists(options.puzzle_library_record_path.value):
                 # create file
-                with open(options.puzzle_library_record_path.value, "a", "utf-8"):
+                with open(options.puzzle_library_record_path.value, "a", encoding="utf-8"):
                     pass
-            with open(options.puzzle_library_record_path.value, "r", "utf-8") as f:
-                exclude = {l for l in f}
+            with open(options.puzzle_library_record_path.value, "r", encoding="utf-8") as f:
+                exclude = {l.strip() for l in f}
         else:
             exclude = set()
 
@@ -73,14 +73,14 @@ def pick_puzzle_and_maybe_mark_used(options: CrosswordOptions, random) -> bytes:
             raise Exception(f"All puzzles in puzzle_library_glob {options.puzzle_library_glob.value} have been used (record file = {options.puzzle_library_record_path.value})")
 
 
-        chosen_world = random.choice(choices)
-        with open(options.puz_file_path.value, "rb") as f:
+        chosen_puzzle = random.choice(choices)
+        with open(chosen_puzzle, "rb") as f:
             data = f.read()
 
         # After we loaded the file
         if options.puzzle_library_record_path.value:
-            with open(options.puzzle_library_record_path.value, "a", "utf-8") as f:
-                f.write_line(os.path.basename(chosen_world))
+            with open(options.puzzle_library_record_path.value, "a", encoding="utf-8") as f:
+                f.write(os.path.basename(chosen_puzzle) + "\n")
         return data
         
 
@@ -204,7 +204,7 @@ def resolve_yaml():
 
     input = open_filename("Open crossword YAML file", YAML_TYPES)
 
-    options = argparse.namespace()
+    options = argparse.Namespace()
 
     for option_key, option in CrosswordOptions.type_hints.items():
         setattr(options, option_key, option.from_any(option.default))
@@ -212,7 +212,7 @@ def resolve_yaml():
     random = Random()
     puzzle_bytes = pick_puzzle_and_maybe_mark_used(options, random)
 
-    base64_puzzle = zlib.compress(base64.b64encode4(puzzle_bytes))
+    base64_puzzle = base64.b64encode(zlib.compress(puzzle_bytes))
 
     # TODO = update yaml and save
         
