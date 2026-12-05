@@ -223,28 +223,28 @@ def resolve_yaml():
     if not input_path:
         return
 
-    documents = list(read_weights_yamls(input_path))
+    (document, ) = read_weights_yamls(input_path)
 
     random = Random()
     resolved_any = False
-    for document in documents:
-        if document.get("game") != CrosswordWorld.game:
-            continue
 
-        crossword_options = document.setdefault(CrosswordWorld.game, {})
+    if document.get("game") != CrosswordWorld.game:
+        raise Exception(f"Game for yaml was not {CrosswordWorld.game}")
 
-        options = argparse.Namespace()
-        for option_key in PUZZLE_SOURCE_OPTIONS:
-            option_cls = CrosswordOptions.type_hints[option_key]
-            setattr(options, option_key, option_cls.from_any(crossword_options.get(option_key, option_cls.default)))
+    crossword_options = document.setdefault(CrosswordWorld.game, {})
 
-        chosen_puzzle, puzzle_bytes = pick_puzzle(options, random)
-        base64_puzzle = base64.b64encode(zlib.compress(puzzle_bytes)).decode("ascii")
+    options = argparse.Namespace()
+    for option_key in PUZZLE_SOURCE_OPTIONS:
+        option_cls = CrosswordOptions.type_hints[option_key]
+        setattr(options, option_key, option_cls.from_any(crossword_options.get(option_key, option_cls.default)))
 
-        for option_key in ("puz_file_path", "puzzle_library_glob", "puzzle_library_record_path"):
-            crossword_options.pop(option_key, None)
-        crossword_options["puz_file_contents"] = base64_puzzle
-        resolved_any = True
+    chosen_puzzle, puzzle_bytes = pick_puzzle(options, random)
+    base64_puzzle = base64.b64encode(zlib.compress(puzzle_bytes)).decode("ascii")
+
+    for option_key in ("puz_file_path", "puzzle_library_glob", "puzzle_library_record_path"):
+        crossword_options.pop(option_key, None)
+    crossword_options["puz_file_contents"] = base64_puzzle
+    resolved_any = True
 
     if not resolved_any:
         raise Exception(f"No {CrosswordWorld.game} document found in {input_path}")
@@ -254,7 +254,7 @@ def resolve_yaml():
         return
 
     with open(output_path, "w", encoding="utf-8") as f:
-        yaml.dump_all(documents, f, sort_keys=False)
+        yaml.dump(document, f, sort_keys=False)
 
     maybe_mark_puzzle_used(crossword_options, chosen_puzzle)
 
