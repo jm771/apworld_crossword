@@ -121,6 +121,7 @@ class CrosswordWorld(World):
         options: CrosswordOptions = self.options
 
         chosen_puzzle, data = pick_puzzle(options, self.random)
+        self.chosen_puzzle = chosen_puzzle
 
         self.parsed_crossword = parse_puz_for_rando(data)
         self.grid_layout = parse_grid_layout(data)
@@ -133,7 +134,8 @@ class CrosswordWorld(World):
         self.random.shuffle(self.parsed_crossword.clues)
         self.random.shuffle(self.parsed_crossword.cross_letters)
 
-        maybe_mark_puzzle_used(chosen_puzzle)
+    def generate_output(self, output_directory: str) -> None:
+        maybe_mark_puzzle_used(self.chosen_puzzle, self.options)
 
     def create_regions(self):        
         menu = Region("Menu", self.player, self.multiworld)
@@ -256,7 +258,7 @@ def resolve_yaml():
     with open(output_path, "w", encoding="utf-8") as f:
         yaml.dump(document, f, sort_keys=False)
 
-    maybe_mark_puzzle_used(crossword_options, chosen_puzzle)
+    maybe_mark_puzzle_used(options, chosen_puzzle)
 
 
 components.append(
