@@ -21,8 +21,11 @@ from .Locations import MAX_N_CLUES, CrosswordLocation, get_location_id, location
 from .Options import CrosswordOptions
 from .puz_parser import parse_grid_layout, parse_puz
 
+import yaml
+
 from worlds.LauncherComponents import Component, components, Type as ComponentType
 from Utils import open_filename, save_filename
+from Generate import read_weights_yamls
 
 class CrosswordWeb(WebWorld):
     tutorials = [
@@ -43,7 +46,7 @@ def get_vibes(hope, madness):
         product *= vibe
     return int(f"{math.pow(product, 1/len(sub_vibes)):.0f}") * (-1) ** madness
 
-def pick_puzzle_and_maybe_mark_used(options: CrosswordOptions, random) -> bytes:
+def pick_puzzle(options: CrosswordOptions, random) -> bytes:
     if 1 != sum ([bool(options.puz_file_path.value), bool(options.puz_file_contents.value), bool(options.puzzle_library_glob.value)]):
         raise Exception("must provide exactly one of puz_file_path, puz_file_contents, or puzzle_library_glob")
 
@@ -77,12 +80,14 @@ def pick_puzzle_and_maybe_mark_used(options: CrosswordOptions, random) -> bytes:
         with open(chosen_puzzle, "rb") as f:
             data = f.read()
 
-        # After we loaded the file
-        if options.puzzle_library_record_path.value:
-            with open(options.puzzle_library_record_path.value, "a", encoding="utf-8") as f:
-                f.write(os.path.basename(chosen_puzzle) + "\n")
-        return data
-        
+        return chosen_puzzle, data
+
+def maybe_mark_puzzle_used(options, chosen_puzzle):
+    # After we loaded the file
+    if options.puzzle_library_record_path.value:
+        with open(options.puzzle_library_record_path.value, "a", encoding="utf-8") as f:
+            f.write(os.path.basename(chosen_puzzle) + "\n")        
+
 
 def parse_puz_for_rando(data: bytes) -> ParsedPuz:
     clue_map, letter_list = parse_puz(data)
@@ -115,7 +120,7 @@ class CrosswordWorld(World):
     def generate_early(self):
         options: CrosswordOptions = self.options
 
-        data = pick_puzzle_and_maybe_mark_used(options, self.random)
+        chosen_puzzle, data = pick_puzzle(options, self.random)
 
         self.parsed_crossword = parse_puz_for_rando(data)
         self.grid_layout = parse_grid_layout(data)
@@ -127,6 +132,8 @@ class CrosswordWorld(World):
 
         self.random.shuffle(self.parsed_crossword.clues)
         self.random.shuffle(self.parsed_crossword.cross_letters)
+
+        maybe_mark_puzzle_used(chosen_puzzle)
 
     def create_regions(self):        
         menu = Region("Menu", self.player, self.multiworld)
@@ -199,25 +206,57 @@ class CrosswordWorld(World):
         return max(1, get_perc(self.options.starting_percent.value, len(self.parsed_crossword.clues)))
 
 
+# The options pick_puzzle_and_maybe_mark_used needs to resolve a puzzle; everything else
+# in CrosswordOptions (letter/clue allocation etc.) is irrelevant to that choice.
+PUZZLE_SOURCE_OPTIONS = ("puz_file_path", "puz_file_contents", "puzzle_library_glob", "puzzle_library_record_path")
+
+
 def resolve_yaml():
+    """
+    Pick a single puzzle out of a player's puzzle_library_glob (recording it as used, same as
+    generation would) and rewrite their yaml so puz_file_contents holds that puzzle directly.
+    This makes a library-based yaml shareable/uploadable without the library folder itself.
+    """
     YAML_TYPES = [("yaml", [".yaml", ".yml"])]
 
-    input = open_filename("Open crossword YAML file", YAML_TYPES)
+    input_path = open_filename("Open crossword YAML file", YAML_TYPES)
+    if not input_path:
+        return
 
-    options = argparse.Namespace()
-
-    for option_key, option in CrosswordOptions.type_hints.items():
-        setattr(options, option_key, option.from_any(option.default))
+    documents = list(read_weights_yamls(input_path))
 
     random = Random()
-    puzzle_bytes = pick_puzzle_and_maybe_mark_used(options, random)
+    resolved_any = False
+    for document in documents:
+        if document.get("game") != CrosswordWorld.game:
+            continue
 
-    base64_puzzle = base64.b64encode(zlib.compress(puzzle_bytes))
+        crossword_options = document.setdefault(CrosswordWorld.game, {})
 
-    # TODO = update yaml and save
-        
-    output = save_filename("Result crossword YAML file", YAML_TYPES)
-    
+        options = argparse.Namespace()
+        for option_key in PUZZLE_SOURCE_OPTIONS:
+            option_cls = CrosswordOptions.type_hints[option_key]
+            setattr(options, option_key, option_cls.from_any(crossword_options.get(option_key, option_cls.default)))
+
+        chosen_puzzle, puzzle_bytes = pick_puzzle(options, random)
+        base64_puzzle = base64.b64encode(zlib.compress(puzzle_bytes)).decode("ascii")
+
+        for option_key in ("puz_file_path", "puzzle_library_glob", "puzzle_library_record_path"):
+            crossword_options.pop(option_key, None)
+        crossword_options["puz_file_contents"] = base64_puzzle
+        resolved_any = True
+
+    if not resolved_any:
+        raise Exception(f"No {CrosswordWorld.game} document found in {input_path}")
+
+    output_path = save_filename("Result crossword YAML file", YAML_TYPES)
+    if not output_path:
+        return
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        yaml.dump_all(documents, f, sort_keys=False)
+
+    maybe_mark_puzzle_used(crossword_options, chosen_puzzle)
 
 
 components.append(
@@ -225,7 +264,5 @@ components.append(
         "Crossword Resolve Yaml",
         func=resolve_yaml,
         component_type=ComponentType.TOOL,
-        supports_uri=True,
-        game_name="Crossword"
     )
 )
