@@ -52,10 +52,10 @@ def pick_puzzle(options: CrosswordOptions, random) -> bytes:
 
     if options.puz_file_path.value:
         with open(options.puz_file_path.value, "rb") as f:
-            return f.read()
+            return None, f.read()
     elif options.puz_file_contents.value:
         compressed_data = base64.b64decode(options.puz_file_contents.value)
-        return zlib.decompress(compressed_data)
+        return None, zlib.decompress(compressed_data)
     else:
         choices = glob.glob(options.puzzle_library_glob.value)
         if len (choices) == 0:
@@ -82,7 +82,7 @@ def pick_puzzle(options: CrosswordOptions, random) -> bytes:
 
         return chosen_puzzle, data
 
-def maybe_mark_puzzle_used(options, chosen_puzzle):
+def maybe_mark_puzzle_used(options: CrosswordOptions, chosen_puzzle):
     # After we loaded the file
     if options.puzzle_library_record_path.value:
         with open(options.puzzle_library_record_path.value, "a", encoding="utf-8") as f:
@@ -135,7 +135,7 @@ class CrosswordWorld(World):
         self.random.shuffle(self.parsed_crossword.cross_letters)
 
     def generate_output(self, output_directory: str) -> None:
-        maybe_mark_puzzle_used(self.chosen_puzzle, self.options)
+        maybe_mark_puzzle_used(self.options, self.chosen_puzzle)
 
     def create_regions(self):        
         menu = Region("Menu", self.player, self.multiworld)
